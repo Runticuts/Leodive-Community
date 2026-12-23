@@ -1,6 +1,14 @@
 # Leodive Community
 
-Free iPhone client for user-reviewed routines. Requires iOS 17 or later. The app offers local calculations, city times, conversions, supported search links and named Shortcuts. The optional ChatGPT connection is designed for an eligible account. It does not require Apple Intelligence or a Mac at runtime. This is an experimental build. Successful live account authorisation and an iPhone 13 test remain release gates.
+Free iPhone client for user-reviewed routines. Requires iOS 17 or later. The app offers local calculations, city times, conversions, supported search links and named Shortcuts. The optional ChatGPT connection is designed for an eligible account. It does not require Apple Intelligence or a Mac at runtime. This is an experimental build. Direct sign-in, session restoration and Clock handoffs have been tested on an iPhone 17. Testing on a physical iPhone 13 is pending.
+
+## First run on an older iPhone
+
+In TestFlight, install **Leodive Community** using the invited account. Select **ChatGPT** and tap **Continue with ChatGPT**. After signing in on OpenAI’s page, check the model picker. Enter “Multiply seven by eight”, tap **Ask ChatGPT**, then **Review suggestion**. Expect 56. No Apple Intelligence, API key, clipboard transfer or shortcut is required for this check.
+
+For Clock, set up the named shortcuts in step 4 below on each device. Ask “Which Clock tab should I use for measuring lap splits?” and review the suggestion before tapping **Run Leodive Stopwatch**. Check that Stopwatch is selected. This does not start timing.
+
+**Voice actions** is optional and off by default. In ChatGPT mode, enabling it sends your final transcript to OpenAI after Talk. Only an explicitly named app or Clock tab that matches on the phone and in the model response can open automatically. Try “Open Clock then tap Stopwatch” after checking the shortcut. Other suggestions wait for review. Turn the option off to edit speech before sending. Local mode has its own switch.
 
 ## Build
 
