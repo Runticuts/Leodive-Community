@@ -45,8 +45,12 @@ struct SignInBrowser: UIViewControllerRepresentable {
     }
   }
 
+  @Published private(set) var restoring = false
   func restore() {
+    guard !busy else { return }
+    restoring = true
     perform { [self] in
+      defer { restoring = false }
       guard let session: Session = try Vault.read("session") else { return }
       hasSession = true
       guard session.allowed else { throw PlanError.access }
