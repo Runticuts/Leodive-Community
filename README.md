@@ -10,9 +10,19 @@ For Clock, use **Examples and setup** to add the matching shortcut once. Skip th
 
 ## Hands-free entry and follow-ups
 
-Say “Siri, talk to Leodive Community” or assign **Talk to Leo** to the Action Button. The intent opens the app for one command on an unlocked phone. Wait for Listening. It does not listen across apps. Invoke it again between commands. Siri and the Action Button are optional. A cold launch can start Talk while the model list loads. A command that needs ChatGPT during connection remains visible for manual submission.
+Say “Siri, talk to Leodive Community” or assign **Talk to Leo** to the Action Button. The intent opens the app for one command on an unlocked phone. Wait for Listening. This one-command entry stops when you leave. Invoke it again between commands. Siri and the Action Button are optional. A cold launch can start Talk while the model list loads. A command that needs ChatGPT during connection remains visible for manual submission.
 
 In **Voice actions**, **Instant app navigation** lets clear app and Clock commands skip the model even in ChatGPT mode. This requires the corresponding shortcuts below. Try “Open Clock then find the tab for other cities”, followed by “Tap Stopwatch” within 90 seconds. “Switch back” uses recent requests. The app cannot see if you changed tabs yourself. Clear command preserves this temporary history. Typed commands offer a direct shortcut button. An accepted shortcut request does not prove the shortcut completed.
+
+## Hands-free Clock (experimental)
+
+Under **Voice actions**, choose **Start hands-free Clock** to begin a dedicated on-device microphone session for up to 60 seconds, including while another app is visible. No audio or transcript goes to ChatGPT in this mode. It uses the existing Clock shortcuts and accepts only Stopwatch and World Clock navigation. Say “Tap Stopwatch”, wait for Clock, then say “Tap World Clock”. Say “Stop listening” or use the Stop listening button to end early. Interruption or recognition failure may end the session sooner. Recording can silence other audio.
+
+The operating system may decline opening Shortcuts while Community is in the background. For one automatic retry, enable **Finish pending tab on return** before starting. Return to Community within 12 seconds of the declined request. Otherwise use the pending tab button promptly or repeat the request. Returning is a user action. The app does not read the screen of Clock or verify the selected tab.
+
+## iPhone guide reader
+
+Choose **Browse iPhone User Guide**. Apple receives web requests for its public pages in a temporary web view. Type a command and tap Go, or use Talk once per command. Try “Scroll down”, “Find the numbered grid”, “Scroll up” and “Open mobility”. Commands are matched locally against headings and links, without sending the command to a model. The reader checks the origin and article ID. This only controls the guide inside Community.
 
 ## Talk and spoken updates
 

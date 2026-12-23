@@ -1,6 +1,19 @@
 import Foundation
 
 enum VoiceRoute {
+  static func clockTurn(_ input: String, afterHandoff: Bool) -> Destination? {
+    var history = Navigation()
+    if afterHandoff { history.noteRequest(.clock) }
+    let text = Navigation.clean(input)
+    guard GuideRequest.validText(input) != nil, !input.contains("?") else { return nil }
+    let aliases: [String: Destination] = ["tap stop watch": .stopwatch, "tap stopwatch": .stopwatch,
+      "tap world clock": .world, "open clock then tap stop watch": .stopwatch,
+      "switch to world clock": .world, "switch to stopwatch": .stopwatch]
+    if let tab = aliases[text] { return tab }
+    guard let tab = destination(input, using: history), [.world, .stopwatch].contains(tab) else { return nil }
+    return tab
+  }
+
   // Only destinations from the fixed catalogue. Never open model-provided URLs.
   static func destination(_ input: String, using history: Navigation, now: ContinuousClock.Instant = .now) -> Destination? {
     guard GuideRequest.validText(input) != nil, !input.contains("?") else { return nil }

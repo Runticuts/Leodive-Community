@@ -7,7 +7,7 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: "7"
+    CURRENT_PROJECT_VERSION: "8"
     MARKETING_VERSION: "1.0"
 targets:
   LeodiveCommunity:
@@ -37,7 +37,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSMicrophoneUsageDescription: Record your command when you tap Talk.
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: Listen for a command with Talk or for up to 60 seconds across apps when you start Hands-free Clock.
         NSSpeechRecognitionUsageDescription: Transcribe speech locally into editable commands.
   CommunityTests:
     type: bundle.unit-test

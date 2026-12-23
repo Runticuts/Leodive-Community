@@ -19,6 +19,11 @@ private extension Destination {
 }
 
 struct CommunityHome: View {
+  @AppStorage("resumeClockOnReturn") private var resumeClock = false
+  @StateObject private var hands = HandsFree()
+  @State private var showReader = false
+  @State private var preparingHands = false
+  private var inSession: Bool { hands.active || hands.starting || preparingHands }
   @StateObject private var account = Account()
   @StateObject private var voice = Voice()
   @StateObject private var narrator = Narrator()
@@ -49,6 +54,19 @@ struct CommunityHome: View {
             1
           ).foregroundStyle(.cyan)
           Text("What do you need?").font(.largeTitle.bold())
+          if inSession {
+            Label(hands.active ? "Listening · Clock only" : "Preparing microphone", systemImage: "waveform")
+              .foregroundStyle(.cyan)
+            Text("Say “Tap Stopwatch”, “Tap World Clock” or “Stop listening”. Local microphone turns off after 60 seconds.")
+            Text(hands.status).font(.subheadline)
+            if let tab = hands.pending {
+              Button("Request " + tab.rawValue) { hands.open(tab) }
+            }
+            Button("Stop listening", role: .destructive) {
+              preparingHands = false
+              hands.stop("Microphone off.")
+            }.buttonStyle(.borderedProminent)
+          } else {
           plan
           VStack(spacing: 14) {
             HStack {
@@ -156,8 +174,29 @@ struct CommunityHome: View {
               }
             }.card()
           }
+          if !hands.status.isEmpty { Text(hands.status).font(.footnote) }
+          Button("Browse iPhone User Guide") {
+            typing = false
+            narrator.stop()
+            showReader = true
+          }.disabled(recording || blocked || starting)
+          Text("Loads Apple’s public guide. Use Talk or type “Find the numbered grid”, “Scroll down” or “Open mobility”.").font(.footnote)
           DisclosureGroup("Voice actions") {
             VStack(alignment: .leading, spacing: 12) {
+              Text("Hands-free Clock · 60 seconds").font(.headline)
+              Text("Listens locally across apps until you say “Stop listening” or time runs out. No ChatGPT or spoken updates. Requires the Stopwatch and World Clock shortcuts. iOS may require a tap to switch again.").font(.footnote)
+              Toggle("Finish pending tab on return", isOn: $resumeClock)
+              Text("If iOS blocks a tab change in the background, return to Leodive Community within 12 seconds to try once. Only Stopwatch and World Clock qualify.").font(.footnote)
+              Button("Start hands-free Clock") {
+                typing = false
+                preparingHands = true
+                Task {
+                  await narrator.prepareForMicrophone()
+                  guard preparingHands else { return }
+                  await hands.start()
+                  preparingHands = false
+                }
+              }.disabled(starting)
               Toggle("Spoken updates", isOn: $spokenUpdates)
               if spokenUpdates {
                 Picker("Voice", selection: $narrator.choice) {
@@ -219,6 +258,7 @@ struct CommunityHome: View {
               )
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.top)
           }.disabled(account.busy || recording)
+          }
         }.padding(22)
       }.scrollDismissesKeyboard(.interactively)
         .background(
@@ -233,6 +273,7 @@ struct CommunityHome: View {
         narrator.refresh()
       }
       .onChange(of: narrator.choice) { _, _ in narrator.stop() }
+      .sheet(isPresented: $showReader) { GuidePanel() }
       .sheet(item: $account.browser, onDismiss: account.cancelLogin) { link in
         SignInBrowser(url: link.url).ignoresSafeArea()
       }
@@ -311,7 +352,11 @@ struct CommunityHome: View {
         answer = nil
       }
       .onChange(of: phase) { _, next in
-        if next == .active { narrator.refresh(); consumeEntry() }
+        if next == .active {
+          hands.returned(allowResume: resumeClock)
+          narrator.refresh()
+          consumeEntry()
+        }
         if next == .background {
           spokenRequest = nil
           awaitingReply = false
@@ -372,7 +417,7 @@ struct CommunityHome: View {
   }
 
   private func startTalk() {
-    guard !blocked, !starting, !recording, phase == .active else { return }
+    guard !showReader, !inSession, !blocked, !starting, !recording, phase == .active else { return }
     starting = true
     typing = false
     narrator.stop()
@@ -407,7 +452,7 @@ struct CommunityHome: View {
     }
   }
   private func narrate(_ line: String, _ cue: LeoCue? = nil) {
-    guard spokenUpdates, phase == .active, !recording else { return }
+    guard !inSession, spokenUpdates, phase == .active, !recording else { return }
     narrator.say(line, cue: cue)
   }
 

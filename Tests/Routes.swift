@@ -29,6 +29,14 @@ import Foundation
     precondition(VoiceRoute.spokenResult("Open Clock then tap World Clock") == "I’d use World Clock in Clock.")
     precondition(VoiceRoute.spokenResult("Search YouTube for Bluey videos") == nil)
     precondition(VoiceRoute.spokenResult("Time in London")?.contains("in London") == true)
+    for request in ["Tap Stopwatch","Tap stop watch","Open Clock then tap Stopwatch"] {
+      precondition(VoiceRoute.clockTurn(request, afterHandoff: false) == .stopwatch)
+    }
+    precondition(VoiceRoute.clockTurn("Tap World Clock", afterHandoff:true) == .world)
+    for request in ["Open Calculator","Stop listening","Open Clock then tap Alarms","Tap Start",
+                    "Tap World Clock then tap Stopwatch","Do not tap Stopwatch","Open Settings","Tap Stopwatch?"] {
+      precondition(VoiceRoute.clockTurn(request, afterHandoff:true) == nil)
+    }
     let start = ContinuousClock.now
     for _ in 0..<1000 { expect("Open Clock then find the tab for other cities", .world) }
     print("Route checks passed. 1000 decisions:", start.duration(to: .now))
