@@ -6,7 +6,7 @@ Free iPhone client for user-reviewed routines. Requires iOS 17 or later. The app
 
 In TestFlight, install **Leodive Community** using the invited account. Select **ChatGPT** and tap **Continue with ChatGPT**. After signing in on OpenAI’s page, check the model picker. Enter “Multiply seven by eight”, tap **Ask ChatGPT**, then **Review suggestion**. Expect 56. No Apple Intelligence, API key, clipboard transfer or shortcut is required for this check.
 
-For Clock, set up the named shortcuts in step 4 below on each device. Ask “Which Clock tab should I use for measuring lap splits?” and review the suggestion before tapping **Run Leodive Stopwatch**. Check that Stopwatch is selected. This does not start timing.
+For Clock, use **Examples and setup** to add the matching shortcut once. Skip this step if already present. Ask “Which Clock tab should I use for measuring lap splits?” and review the suggestion before tapping **Run Leodive Stopwatch**. Check that Stopwatch is selected. This does not start timing.
 
 **Voice actions** is optional and off by default. In ChatGPT mode, enabling it sends your final transcript to OpenAI after Talk. Only an explicitly named app or Clock tab that matches on the phone and in the model response can open automatically. Try “Open Clock then tap Stopwatch” after checking the shortcut. Other suggestions wait for review. Turn the option off to edit speech before sending. Local mode has its own switch.
 
@@ -19,7 +19,8 @@ With Xcode and XcodeGen installed, run `bash prepare.sh` and open LeodiveCommuni
 1. Choose On iPhone. Enter “Multiply seven by eight” and review 56. Enter “Add four” within 90 seconds and review 60.
 2. Choose ChatGPT and Continue with ChatGPT. Authorise only the expected app in OpenAI’s browser page. Cancel once to confirm recovery. Check the account’s available models. Do not paste a password or token into Leodive.
 3. Ask a sample question, review the actual response and compare the values. Verify plan usage in [ChatGPT settings](https://chatgpt.com/settings/usage). Repeat after closing and reopening the app. Test sign-out and denied access.
-4. For optional app opening, add a shortcut named Leodive Open. Set Open App to Shortcut Input, followed by Nothing. For Clock, add a shortcut named Leodive Stopwatch using Clock’s Open Tab set to Stopwatch. Repeat for World Clock. Review each shortcut before running. The app cannot verify the foreground screen or perform arbitrary taps.
+4. For optional app opening, use [Leodive Open](https://www.icloud.com/shortcuts/a32d20e5acd941fcaaa863e8d671ab95). It opens the app supplied as Shortcut Input and returns nothing. [Leodive Stopwatch](https://www.icloud.com/shortcuts/99a1c5b1b2d14317a1a21b84956f2d24) and [Leodive World Clock](https://www.icloud.com/shortcuts/64475a25353a442483799d5907589856) each select one Clock tab. Review the actions and keep their names. Alarms and Timers still need separate shortcuts. The app cannot verify the foreground screen or perform arbitrary taps.
+5. Type “Open YouTube app and search for Bluey videos” and choose **Search YouTube directly**. This sends the query to the installed app without OpenAI or Shortcuts. The separate **Instant voice searches** option is off by default. When enabled it takes priority over both voice modes on a clear, supported search. YouTube, Spotify, Apple Maps, Google Maps, Waze and App Store have search routes. A successful handoff does not verify results.
 
 ## Privacy and limitations
 

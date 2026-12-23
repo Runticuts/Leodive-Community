@@ -4,12 +4,26 @@ import SwiftUI
   var body: some Scene { WindowGroup { CommunityHome() } }
 }
 
+private extension Destination {
+  var importURL: URL? {
+    let id: String
+    switch self {
+    case .world: id = "64475a25353a442483799d5907589856"
+    case .stopwatch: id = "99a1c5b1b2d14317a1a21b84956f2d24"
+    case .alarms, .timers: return nil
+    default: id = "a32d20e5acd941fcaaa863e8d671ab95"
+    }
+    return URL(string: "https://www.icloud.com/shortcuts/" + id)
+  }
+}
+
 struct CommunityHome: View {
   @StateObject private var account = Account()
   @StateObject private var voice = Voice()
   @Environment(\.scenePhase) private var phase
   @AppStorage("quickVoiceLocal") private var quickLocal = false
   @AppStorage("quickVoiceChat") private var quickChat = false
+  @AppStorage("directVoiceSearch") private var fastSearch = false
   @State private var spokenRequest: String?
   @State private var usePlan = true
   @State private var steps: [Step] = []
@@ -59,6 +73,13 @@ struct CommunityHome: View {
                       || (usePlan && !account.connected))
               }
             }
+            if !recording, !account.busy, let match = Planner.explicitSearch(voice.text) {
+              Button("Search " + match.title + " directly") {
+                dispatchSearch(match)
+              }.buttonStyle(.borderedProminent)
+              Text("Sends “" + match.value + "” to " + match.title + " without ChatGPT or Shortcuts.")
+                .font(.footnote).foregroundStyle(.secondary)
+            }
             if usePlan {
               Text(
                 "Ask ChatGPT sends only this text and formatting instructions to OpenAI. Check the result before opening anything."
@@ -84,7 +105,11 @@ struct CommunityHome: View {
                 Button("Run " + target.shortcut) {
                   if let url = target.url { open(url, target: target) }
                 }
-                Text("Requires your own shortcut named " + target.shortcut + ".").font(.footnote)
+                if let url = target.importURL {
+                  Link("First time? Add " + target.shortcut, destination: url)
+                } else {
+                  Text("Needs a shortcut named " + target.shortcut + " using Clock’s Open Tab action for " + target.rawValue + ".").font(.footnote)
+                }
               } else if let url = step.link {
                 Button("Open search in " + step.title) {
                   open(url, target: Destination(rawValue: step.title))
@@ -94,6 +119,8 @@ struct CommunityHome: View {
           }
           DisclosureGroup("Voice actions") {
             VStack(alignment: .leading, spacing: 12) {
+              Toggle("Instant voice searches", isOn: $fastSearch)
+              Text("Send clear single searches straight to the named app after Talk, skipping ChatGPT. The app may save your search. Other requests follow the settings below.").font(.footnote)
               if usePlan {
                 Text(
                   "After you tap Talk, send the final transcript to OpenAI using your ChatGPT plan. Open an explicitly named app or Clock tab only when the model agrees with this iPhone. Other suggestions wait for review."
@@ -106,7 +133,7 @@ struct CommunityHome: View {
                 Toggle("Open named shortcuts by voice", isOn: $quickLocal)
               }
               Text(
-                "Check your shortcuts first. Speech can be misheard. No automatic searches, messages or playback."
+                "Check your shortcuts first. Speech can be misheard. Automatic searches use only the separate switch above. No messages or playback."
               ).font(.footnote)
             }.padding(.top)
           }.disabled(account.busy || recording)
@@ -120,9 +147,14 @@ struct CommunityHome: View {
               ) { sample in
                 Button(sample) { voice.text = sample }
               }
-              Text(
-                "In Shortcuts, create Leodive Open with Open App using Shortcut Input, then Nothing. For a Clock tab, create Leodive Stopwatch or Leodive World Clock with Clock’s Open Tab set to the matching tab. Test each shortcut first. Leodive can request these actions but cannot see the result."
-              )
+              Text("Optional app controls").font(.headline)
+              Text("Search directly without setup. For app launches or a Clock tab, add the matching action once. Review it in Shortcuts and keep its name. Skip it if it’s already installed.")
+              ForEach([Destination.clock, .stopwatch, .world], id: \.rawValue) { target in
+                if let url = target.importURL {
+                  Link("Add " + target.shortcut, destination: url)
+                }
+              }
+              Text("Leodive Open passes the app name to Open App. The Clock actions select a tab. Leodive can’t verify the screen after switching apps.").font(.footnote)
               Text(
                 "Speech recognition runs on device when available. No API key, Mac or Apple Intelligence is required. This free community app contains modified Stardive code © 2026 Daniel Ou under Apache 2.0."
               )
@@ -151,7 +183,9 @@ struct CommunityHome: View {
         guard completed != nil, phase == .active, !account.busy, voice.error == nil,
           GuideRequest.validText(voice.text) != nil
         else { return }
-        if usePlan && quickChat && account.connected {
+        if fastSearch, let match = Planner.explicitSearch(voice.text) {
+          dispatchSearch(match)
+        } else if usePlan && quickChat && account.connected {
           spokenRequest = voice.text
           account.send(voice.text)
         } else if !usePlan && quickLocal {
@@ -230,7 +264,7 @@ struct CommunityHome: View {
         }.font(.subheadline)
       } else {
         Text(
-          "Use local maths, times, searches and app shortcuts. Your command stays here until you choose an action."
+          "Use local maths, times, searches and app controls. Voice actions are optional."
         ).font(.subheadline)
       }
     }.card().disabled(recording || account.busy)
@@ -256,6 +290,17 @@ struct CommunityHome: View {
       if answer == nil { navigation = Navigation() }
     }
   }
+  private func dispatchSearch(_ match: Step) {
+    guard phase == .active, !account.busy, !recording, match == Planner.explicitSearch(voice.text),
+      let url = match.link, let target = Destination(rawValue: match.title) else { return }
+    typing = false
+    spokenRequest = nil
+    account.suggestion = nil
+    answer = nil
+    steps = []
+    open(url, target: target)
+  }
+
   private func open(_ url: URL, target: Destination?) {
     let options: [UIApplication.OpenExternalURLOptionsKey: Any] =
       url.scheme == "https" ? [.universalLinksOnly: true] : [:]

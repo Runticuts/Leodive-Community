@@ -217,3 +217,15 @@ struct SearchContext {
         return candidate
     }
 }
+
+extension Planner {
+    /// A direct handoff must stand on the original command alone, even in ChatGPT mode.
+    static func explicitSearch(_ command: String) -> Step? {
+        guard let text = GuideRequest.validText(command),
+              let step = directSearch(plan(text)),
+              step.value.range(of: #"(?i)\b(please stop|wait|no|scratch that|on second thought|but|open|launch|send|share|delete|purchase|switch to|navigate to)\b|[;\n]"#, options:.regularExpression) == nil,
+              Service.allCases.allSatisfy({ !step.value.localizedCaseInsensitiveContains($0.rawValue) })
+        else { return nil }
+        return step
+    }
+}
