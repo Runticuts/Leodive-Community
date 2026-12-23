@@ -57,7 +57,10 @@ struct CommunityHome: View {
                   status = nil
                   steps = []
                   account.suggestion = nil
-                  Task { await voice.start(autoFinish: true) }
+                  Task {
+                    await narrator.prepareForMicrophone()
+                    if phase == .active { await voice.start(autoFinish: true) }
+                  }
                 }
               } label: {
                 Label(
@@ -87,8 +90,12 @@ struct CommunityHome: View {
               Label(voice.listening ? "Listening · pause to finish" : voice.finishing ? "Finishing…" : "Starting microphone…",
                     systemImage: "waveform").foregroundStyle(.cyan)
               Button("Cancel listening") { voice.stop() }
-            } else if let line = narrator.caption {
-              Label(line, systemImage: "speaker.wave.2").font(.subheadline)
+            } else if spokenUpdates {
+              // Keep review and direct-action buttons still as speech ends.
+              Label(narrator.caption ?? "Spoken updates on",
+                    systemImage: narrator.caption == nil ? "speaker" : "speaker.wave.2")
+                .font(.subheadline).foregroundStyle(narrator.caption == nil ? Color.secondary : .cyan)
+                .lineLimit(2, reservesSpace: true)
             }
             if !recording, !account.busy, let match = Planner.explicitSearch(voice.text) {
               Button("Search " + match.title + " directly") {
@@ -120,7 +127,7 @@ struct CommunityHome: View {
               Text(step.value).font(.title2.bold()).textSelection(.enabled)
               if let target = step.destination {
                 Button("Run " + target.shortcut) {
-                  if let url = target.url { open(url, target: target) }
+                  if let url = target.url { announceOpen(url, target) }
                 }
                 if let url = target.importURL {
                   Link("First time? Add " + target.shortcut, destination: url)
@@ -139,14 +146,17 @@ struct CommunityHome: View {
               Toggle("Spoken updates", isOn: $spokenUpdates)
               if spokenUpdates {
                 Picker("Voice", selection: $narrator.choice) {
-                  Text("Automatic").tag("")
+                  Text("Leo · AI voice").tag(Narrator.leo)
+                  Text("Automatic · Apple").tag("")
                   ForEach(narrator.voices, id: \.identifier) { option in
                     Text(narrator.label(option)).tag(option.identifier)
                   }
                 }
-                Button("Preview voice") { narrate("I’ll let you know how it’s going. Let’s open World Clock.") }
+                Button("Preview voice") { narrate("I’ll let you know how it’s going. Let’s open World Clock.", .preview) }
                 Text(narrator.descriptionText).font(.footnote).foregroundStyle(.secondary)
-                if narrator.voices.first?.quality != .premium {
+                if narrator.usesLeo {
+                  Text("Leo speaks common updates offline. Apple reads changing answers. Apps open while Leo speaks.").font(.footnote)
+                } else if narrator.voices.first?.quality != .premium {
                   Text("For a more natural voice, download a Premium English voice in Settings → Accessibility → Read & Speak (or Spoken Content) → Voices. Return here and choose Automatic.").font(.footnote)
                 }
               }
@@ -191,12 +201,7 @@ struct CommunityHome: View {
               )
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.top)
           }.disabled(account.busy || recording)
-        }.padding(22).disabled(narrator.pending)
-      }.safeAreaInset(edge: .bottom) {
-        if narrator.pending {
-          Button("Cancel opening") { narrator.stop(); status = "Cancelled." }
-            .buttonStyle(.borderedProminent).padding()
-        }
+        }.padding(22)
       }.scrollDismissesKeyboard(.interactively)
         .background(
           LinearGradient(
@@ -204,7 +209,7 @@ struct CommunityHome: View {
             endPoint: .bottomTrailing
           ).ignoresSafeArea())
     }.preferredColorScheme(.dark)
-      .task { account.restore(); narrator.refresh() }
+      .task { account.restore(); narrator.refresh(); narrator.preload() }
       .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
         narrator.refresh()
       }
@@ -220,7 +225,7 @@ struct CommunityHome: View {
         )
       }
       .onChange(of: voice.text) { _, _ in
-        if typing && !recording && !narrator.pending { narrator.stop() }
+        if typing && !recording { narrator.stop() }
         steps = []
         account.suggestion = nil
         status = nil
@@ -241,7 +246,7 @@ struct CommunityHome: View {
             announceOpen(url, target)
           } else { describeReview() }
         } else {
-          narrate(account.connected ? "Ready. Tap Ask ChatGPT to send." : "Sign in, or choose On iPhone.")
+          narrate(account.connected ? "Ready. Tap Ask ChatGPT to send." : "Sign in, or choose On iPhone.", account.connected ? .send : .signin)
         }
       }
       .onChange(of: account.busy) { _, busy in
@@ -251,19 +256,19 @@ struct CommunityHome: View {
         spokenRequest = nil
         guard phase == .active else { return }
         guard let suggestion = account.suggestion else {
-          narrate(account.notice == "Request cancelled." ? "Cancelled." : "I couldn’t verify an answer. Please check the screen.")
+          narrate(account.notice == "Request cancelled." ? "Cancelled." : "I couldn’t verify an answer. Please check the screen.", account.notice == "Request cancelled." ? .cancel : .unsure)
           return
         }
         guard let text = request, usePlan, quickChat, text == voice.text,
           let target = Navigation.explicitVoiceTarget(text),
           Navigation.explicitVoiceTarget(suggestion) == target, let url = target.url
-        else { narrate("Your suggestion is ready to review."); return }
+        else { narrate("Your suggestion is ready to review.", .ready); return }
         review(suggestion, fromPlan: true)
         announceOpen(url, target)
       }
       .onChange(of: spokenUpdates) { _, enabled in if !enabled { narrator.stop() } }
       .onChange(of: voice.error) { _, message in
-        if message != nil { narrate("Please check the screen and try again.") }
+        if message != nil { narrate("Please check the screen and try again.", .retry) }
       }
       .onChange(of: usePlan) { _, _ in
         steps = []
@@ -277,7 +282,7 @@ struct CommunityHome: View {
         if next == .background {
           spokenRequest = nil
           awaitingReply = false
-          narrator.stop()
+          narrator.leaveForeground()
           voice.stop()
         }
       }
@@ -346,32 +351,33 @@ struct CommunityHome: View {
       if answer == nil { navigation = Navigation() }
     }
   }
-  private func narrate(_ line: String) {
+  private func narrate(_ line: String, _ cue: LeoCue? = nil) {
     guard spokenUpdates, phase == .active, !recording else { return }
-    narrator.say(line)
+    narrator.say(line, cue: cue)
   }
 
   private func ask() {
     account.send(voice.text)
     awaitingReply = account.prompting
-    if awaitingReply { narrate("Checking with ChatGPT.") }
+    if awaitingReply { narrate("Checking with ChatGPT.", .checking) }
   }
 
   private func describeReview() {
     if let last = steps.last {
-      if let target = last.destination { narrate(target.rawValue + " is ready to open.") }
-      else if last.link != nil { narrate("Your search is ready to review.") }
+      if let target = last.destination { narrate(target.rawValue + " is ready to open.", .review) }
+      else if last.link != nil { narrate("Your search is ready to review.", .review) }
       else { narrate(last.value) }
     } else { narrate(status ?? "Please try again.") }
   }
 
   private func announceOpen(_ url: URL, _ target: Destination, search: Bool = false) {
-    guard spokenUpdates else { open(url, target: target); return }
-    let original = voice.text
-    narrator.say((search ? "Searching " : "Opening ") + target.rawValue + ".") {
-      guard phase == .active, !recording, original == voice.text else { return }
-      open(url, target: target)
+    guard phase == .active, !recording else { return }
+    // Queue playback while foregrounded. Navigation never waits for audio activation.
+    if spokenUpdates {
+      narrator.say((search ? "Searching " : "Opening ") + target.rawValue + ".",
+                   cue: .handoff(target.rawValue, search: search), handoff: true)
     }
+    open(url, target: target)
   }
 
   private func dispatchSearch(_ match: Step, spoken: Bool = false) {
@@ -391,7 +397,7 @@ struct CommunityHome: View {
       url.scheme == "https" ? [.universalLinksOnly: true] : [:]
     UIApplication.shared.open(url, options: options) { accepted in
       if accepted, let target { navigation.noteRequest(target) }
-      if !accepted { narrate("I couldn’t open that app.") }
+      if !accepted { narrate("I couldn’t open that app.", .failed) }
       status =
         accepted
         ? "Request sent. Check the destination."
