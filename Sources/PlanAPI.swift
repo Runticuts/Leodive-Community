@@ -141,7 +141,8 @@ enum PlanAPI {
     req.httpBody = try JSONSerialization.data(
       withJSONObject: [
         "model": model, "stream": true, "store": false,
-        "input": [["role": "user", "content": prompt]],
+        "instructions": request.instructions,
+        "input": [["role": "user", "content": request.command]],
       ] as [String: Any])
     let (stream, response) = try await http.bytes(for: req)
     defer { stream.task.cancel() }
@@ -153,8 +154,11 @@ enum PlanAPI {
       guard size < 2_000_000 else { throw PlanError.reply }
       guard line.hasPrefix("data:") else { continue }
       if let text = try completed(Data(line.dropFirst(5).utf8)) {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines) == "UNSUPPORTED" {
+          throw PlanError.unsupported
+        }
         guard case .suggestion(let verified) = request.reply(original: prompt, result: text) else {
-          throw PlanError.reply
+          throw PlanError.mismatch
         }
         return verified
       }

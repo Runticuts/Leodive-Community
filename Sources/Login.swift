@@ -3,6 +3,8 @@ import Foundation
 import Network
 
 enum PlanError: String, Error, LocalizedError {
+  case unsupported = "ChatGPT couldn’t identify one supported action. Name the app and the task."
+  case mismatch = "The suggestion didn’t match the request. No action was taken."
   case callback = "Sign-in didn’t return to this phone. Start again."
   case denied = "Sign-in was cancelled or access wasn’t granted."
   case account = "Couldn’t verify the ChatGPT account. Sign in again."

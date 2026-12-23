@@ -8,6 +8,9 @@ struct CommunityHome: View {
   @StateObject private var account = Account()
   @StateObject private var voice = Voice()
   @Environment(\.scenePhase) private var phase
+  @AppStorage("quickVoiceLocal") private var quickLocal = false
+  @AppStorage("quickVoiceChat") private var quickChat = false
+  @State private var spokenRequest: String?
   @State private var usePlan = true
   @State private var steps: [Step] = []
   @State private var navigation = Navigation()
@@ -83,10 +86,30 @@ struct CommunityHome: View {
                 }
                 Text("Requires your own shortcut named " + target.shortcut + ".").font(.footnote)
               } else if let url = step.link {
-                Button("Open search in " + step.title) { open(url, target: Destination(rawValue:step.title)) }
+                Button("Open search in " + step.title) {
+                  open(url, target: Destination(rawValue: step.title))
+                }
               }
             }.card()
           }
+          DisclosureGroup("Voice actions") {
+            VStack(alignment: .leading, spacing: 12) {
+              if usePlan {
+                Text(
+                  "After you tap Talk, send the final transcript to OpenAI using your ChatGPT plan. Open an explicitly named app or Clock tab only when the model agrees with this iPhone. Other suggestions wait for review."
+                )
+                Toggle("Send voice to ChatGPT and open matching shortcuts", isOn: $quickChat)
+              } else {
+                Text(
+                  "After Talk finishes, run a matching app or Clock shortcut on this iPhone. Other requests stay here for review."
+                )
+                Toggle("Open named shortcuts by voice", isOn: $quickLocal)
+              }
+              Text(
+                "Check your shortcuts first. Speech can be misheard. No automatic searches, messages or playback."
+              ).font(.footnote)
+            }.padding(.top)
+          }.disabled(account.busy || recording)
           DisclosureGroup("Examples and setup") {
             VStack(alignment: .leading, spacing: 14) {
               ForEach(
@@ -124,6 +147,32 @@ struct CommunityHome: View {
           "Eligible requests use your ChatGPT plan or enabled credits. Manage usage in ChatGPT settings."
         )
       }
+      .onChange(of: voice.completed) { _, completed in
+        guard completed != nil, phase == .active, !account.busy, voice.error == nil,
+          GuideRequest.validText(voice.text) != nil
+        else { return }
+        if usePlan && quickChat && account.connected {
+          spokenRequest = voice.text
+          account.send(voice.text)
+        } else if !usePlan && quickLocal {
+          let text = voice.text
+          review(text, fromPlan: false)
+          if let target = Navigation.explicitVoiceTarget(text), let url = target.url {
+            open(url, target: target)
+          }
+        }
+      }
+      .onChange(of: account.busy) { _, busy in
+        guard !busy, let text = spokenRequest else { return }
+        spokenRequest = nil
+        guard usePlan, quickChat, phase == .active, text == voice.text,
+          let suggestion = account.suggestion,
+          let target = Navigation.explicitVoiceTarget(text),
+          Navigation.explicitVoiceTarget(suggestion) == target, let url = target.url
+        else { return }
+        review(suggestion, fromPlan: true)
+        open(url, target: target)
+      }
       .onChange(of: voice.text) { _, _ in
         steps = []
         account.suggestion = nil
@@ -136,7 +185,12 @@ struct CommunityHome: View {
         navigation = Navigation()
         answer = nil
       }
-      .onChange(of: phase) { _, next in if next == .background { voice.stop() } }
+      .onChange(of: phase) { _, next in
+        if next == .background {
+          spokenRequest = nil
+          voice.stop()
+        }
+      }
   }
 
   private var plan: some View {

@@ -62,6 +62,19 @@ struct Navigation {
         return SearchContext(service:service,sent:now).followUp(command,now:now)
     }
 
+    static func explicitVoiceTarget(_ raw:String) -> Destination? {
+        var blank = Self()
+        let text = clean(raw)
+        guard text.hasPrefix("open ") || text.hasPrefix("launch "),
+              case .open(let destination) = blank.resolve(raw) else { return nil }
+        if destination.isTab {
+            let name = destination.rawValue.lowercased()
+            guard text == "open " + name || text == "open clock then tap " + name ||
+                  text == "open clock and tap " + name else { return nil }
+        }
+        return destination
+    }
+
     static func clean(_ command: String) -> String {
         command.lowercased().replacingOccurrences(of:",",with:" ")
             .trimmingCharacters(in:CharacterSet(charactersIn:"?!. ")).split(separator:" ").joined(separator:" ")
