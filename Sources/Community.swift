@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 @main struct LeodiveCommunity: App {
@@ -137,8 +138,17 @@ struct CommunityHome: View {
             VStack(alignment: .leading, spacing: 12) {
               Toggle("Spoken updates", isOn: $spokenUpdates)
               if spokenUpdates {
-                Button("Preview voice") { narrate("I'll let you know as I go.") }
+                Picker("Voice", selection: $narrator.choice) {
+                  Text("Automatic").tag("")
+                  ForEach(narrator.voices, id: \.identifier) { option in
+                    Text(narrator.label(option)).tag(option.identifier)
+                  }
+                }
+                Button("Preview voice") { narrate("I’ll let you know how it’s going. Let’s open World Clock.") }
                 Text(narrator.descriptionText).font(.footnote).foregroundStyle(.secondary)
+                if narrator.voices.first?.quality != .premium {
+                  Text("For a more natural voice, download a Premium English voice in Settings → Accessibility → Read & Speak (or Spoken Content) → Voices. Return here and choose Automatic.").font(.footnote)
+                }
               }
               Toggle("Instant voice searches", isOn: $fastSearch)
               Text("Send clear single searches straight to the named app after Talk, skipping ChatGPT. The app may save your search. Other requests follow the settings below.").font(.footnote)
@@ -194,7 +204,11 @@ struct CommunityHome: View {
             endPoint: .bottomTrailing
           ).ignoresSafeArea())
     }.preferredColorScheme(.dark)
-      .task { account.restore() }
+      .task { account.restore(); narrator.refresh() }
+      .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
+        narrator.refresh()
+      }
+      .onChange(of: narrator.choice) { _, _ in narrator.stop() }
       .sheet(item: $account.browser, onDismiss: account.cancelLogin) { link in
         SignInBrowser(url: link.url).ignoresSafeArea()
       }
@@ -259,6 +273,7 @@ struct CommunityHome: View {
         answer = nil
       }
       .onChange(of: phase) { _, next in
+        if next == .active { narrator.refresh() }
         if next == .background {
           spokenRequest = nil
           awaitingReply = false

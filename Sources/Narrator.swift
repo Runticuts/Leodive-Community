@@ -15,20 +15,40 @@ import SwiftUI
     speaker.delegate = self
   }
 
-  lazy var voice: AVSpeechSynthesisVoice? = {
+  @Published private(set) var voices: [AVSpeechSynthesisVoice] = []
+  @Published var choice = UserDefaults.standard.string(forKey: "narrationVoice") ?? "" {
+    didSet { UserDefaults.standard.set(choice, forKey: "narrationVoice") }
+  }
+  var voice: AVSpeechSynthesisVoice? {
+    voices.first { $0.identifier == choice } ?? voices.first
+  }
+
+  func refresh() {
     let local = AVSpeechSynthesisVoice.currentLanguageCode()
     let preferred = local.hasPrefix("en") ? local : "en-AU"
     func rank(_ voice: AVSpeechSynthesisVoice) -> Int {
       Int(voice.quality.rawValue) * 10 + (voice.language == preferred ? 3 : voice.language == "en-AU" ? 2 : 0)
     }
-    return AVSpeechSynthesisVoice.speechVoices().filter {
+    let available = AVSpeechSynthesisVoice.speechVoices().filter {
       $0.language.hasPrefix("en-") && $0.identifier.hasPrefix("com.apple.") &&
         $0.voiceTraits.isDisjoint(with: [.isNoveltyVoice, .isPersonalVoice])
-    }.max { rank($0) < rank($1) }
-  }()
+    }.sorted {
+      if rank($0) != rank($1) { return rank($0) > rank($1) }
+      if ($0.name == "Karen") != ($1.name == "Karen") { return $0.name == "Karen" }
+      return $0.name < $1.name
+    }
+    voices = available
+    if !available.isEmpty && !choice.isEmpty && !available.contains(where: { $0.identifier == choice }) {
+      choice = ""
+    }
+  }
 
   var descriptionText: String {
-    guard let voice else { return "System voice" }
+    guard let voice else { return "No English voice installed" }
+    return label(voice)
+  }
+
+  func label(_ voice: AVSpeechSynthesisVoice) -> String {
     let quality = voice.quality == .premium ? "Premium" : voice.quality == .enhanced ? "Enhanced" : "Standard"
     return "\(voice.name) · \(voice.language) · \(quality)"
   }
@@ -45,6 +65,7 @@ import SwiftUI
 
   func say(_ line: String, after: (() -> Void)? = nil) {
     stop()
+    if voices.isEmpty { refresh() }
     guard let voice, !UIAccessibility.isVoiceOverRunning else { after?(); return }
     let utterance = AVSpeechUtterance(string: line)
     utterance.voice = voice
