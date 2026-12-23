@@ -20,6 +20,9 @@ private extension Destination {
 struct CommunityHome: View {
   @StateObject private var account = Account()
   @StateObject private var voice = Voice()
+  @StateObject private var narrator = Narrator()
+  @AppStorage("spokenUpdates") private var spokenUpdates = true
+  @State private var awaitingReply = false
   @Environment(\.scenePhase) private var phase
   @AppStorage("quickVoiceLocal") private var quickLocal = false
   @AppStorage("quickVoiceChat") private var quickChat = false
@@ -48,7 +51,13 @@ struct CommunityHome: View {
             HStack {
               Button {
                 typing = false
-                if voice.listening { voice.finish() } else { Task { await voice.start() } }
+                if voice.listening { voice.finish() } else {
+                  narrator.stop()
+                  status = nil
+                  steps = []
+                  account.suggestion = nil
+                  Task { await voice.start(autoFinish: true) }
+                }
               } label: {
                 Label(
                   voice.listening ? "Finish" : "Talk",
@@ -63,7 +72,7 @@ struct CommunityHome: View {
                   steps = []
                   status = nil
                   if usePlan {
-                    account.send(voice.text)
+                    ask()
                   } else {
                     review(voice.text, fromPlan: false)
                   }
@@ -72,6 +81,13 @@ struct CommunityHome: View {
                     account.busy || recording || GuideRequest.validText(voice.text) == nil
                       || (usePlan && !account.connected))
               }
+            }
+            if recording {
+              Label(voice.listening ? "Listening · pause to finish" : voice.finishing ? "Finishing…" : "Starting microphone…",
+                    systemImage: "waveform").foregroundStyle(.cyan)
+              Button("Cancel listening") { voice.stop() }
+            } else if let line = narrator.caption {
+              Label(line, systemImage: "speaker.wave.2").font(.subheadline)
             }
             if !recording, !account.busy, let match = Planner.explicitSearch(voice.text) {
               Button("Search " + match.title + " directly") {
@@ -119,6 +135,11 @@ struct CommunityHome: View {
           }
           DisclosureGroup("Voice actions") {
             VStack(alignment: .leading, spacing: 12) {
+              Toggle("Spoken updates", isOn: $spokenUpdates)
+              if spokenUpdates {
+                Button("Preview voice") { narrate("I'll let you know as I go.") }
+                Text(narrator.descriptionText).font(.footnote).foregroundStyle(.secondary)
+              }
               Toggle("Instant voice searches", isOn: $fastSearch)
               Text("Send clear single searches straight to the named app after Talk, skipping ChatGPT. The app may save your search. Other requests follow the settings below.").font(.footnote)
               if usePlan {
@@ -160,7 +181,12 @@ struct CommunityHome: View {
               )
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.top)
           }.disabled(account.busy || recording)
-        }.padding(22)
+        }.padding(22).disabled(narrator.pending)
+      }.safeAreaInset(edge: .bottom) {
+        if narrator.pending {
+          Button("Cancel opening") { narrator.stop(); status = "Cancelled." }
+            .buttonStyle(.borderedProminent).padding()
+        }
       }.scrollDismissesKeyboard(.interactively)
         .background(
           LinearGradient(
@@ -179,38 +205,51 @@ struct CommunityHome: View {
           "Eligible requests use your ChatGPT plan or enabled credits. Manage usage in ChatGPT settings."
         )
       }
+      .onChange(of: voice.text) { _, _ in
+        if typing && !recording && !narrator.pending { narrator.stop() }
+        steps = []
+        account.suggestion = nil
+        status = nil
+      }
       .onChange(of: voice.completed) { _, completed in
         guard completed != nil, phase == .active, !account.busy, voice.error == nil,
           GuideRequest.validText(voice.text) != nil
         else { return }
         if fastSearch, let match = Planner.explicitSearch(voice.text) {
-          dispatchSearch(match)
+          dispatchSearch(match, spoken: true)
         } else if usePlan && quickChat && account.connected {
           spokenRequest = voice.text
-          account.send(voice.text)
-        } else if !usePlan && quickLocal {
+          ask()
+        } else if !usePlan {
           let text = voice.text
           review(text, fromPlan: false)
-          if let target = Navigation.explicitVoiceTarget(text), let url = target.url {
-            open(url, target: target)
-          }
+          if quickLocal, let target = Navigation.explicitVoiceTarget(text), let url = target.url {
+            announceOpen(url, target)
+          } else { describeReview() }
+        } else {
+          narrate(account.connected ? "Ready. Tap Ask ChatGPT to send." : "Sign in, or choose On iPhone.")
         }
       }
       .onChange(of: account.busy) { _, busy in
-        guard !busy, let text = spokenRequest else { return }
+        guard !busy, awaitingReply else { return }
+        awaitingReply = false
+        let request = spokenRequest
         spokenRequest = nil
-        guard usePlan, quickChat, phase == .active, text == voice.text,
-          let suggestion = account.suggestion,
+        guard phase == .active else { return }
+        guard let suggestion = account.suggestion else {
+          narrate(account.notice == "Request cancelled." ? "Cancelled." : "I couldn’t verify an answer. Please check the screen.")
+          return
+        }
+        guard let text = request, usePlan, quickChat, text == voice.text,
           let target = Navigation.explicitVoiceTarget(text),
           Navigation.explicitVoiceTarget(suggestion) == target, let url = target.url
-        else { return }
+        else { narrate("Your suggestion is ready to review."); return }
         review(suggestion, fromPlan: true)
-        open(url, target: target)
+        announceOpen(url, target)
       }
-      .onChange(of: voice.text) { _, _ in
-        steps = []
-        account.suggestion = nil
-        status = nil
+      .onChange(of: spokenUpdates) { _, enabled in if !enabled { narrator.stop() } }
+      .onChange(of: voice.error) { _, message in
+        if message != nil { narrate("Please check the screen and try again.") }
       }
       .onChange(of: usePlan) { _, _ in
         steps = []
@@ -222,6 +261,8 @@ struct CommunityHome: View {
       .onChange(of: phase) { _, next in
         if next == .background {
           spokenRequest = nil
+          awaitingReply = false
+          narrator.stop()
           voice.stop()
         }
       }
@@ -290,7 +331,35 @@ struct CommunityHome: View {
       if answer == nil { navigation = Navigation() }
     }
   }
-  private func dispatchSearch(_ match: Step) {
+  private func narrate(_ line: String) {
+    guard spokenUpdates, phase == .active, !recording else { return }
+    narrator.say(line)
+  }
+
+  private func ask() {
+    account.send(voice.text)
+    awaitingReply = account.prompting
+    if awaitingReply { narrate("Checking with ChatGPT.") }
+  }
+
+  private func describeReview() {
+    if let last = steps.last {
+      if let target = last.destination { narrate(target.rawValue + " is ready to open.") }
+      else if last.link != nil { narrate("Your search is ready to review.") }
+      else { narrate(last.value) }
+    } else { narrate(status ?? "Please try again.") }
+  }
+
+  private func announceOpen(_ url: URL, _ target: Destination, search: Bool = false) {
+    guard spokenUpdates else { open(url, target: target); return }
+    let original = voice.text
+    narrator.say((search ? "Searching " : "Opening ") + target.rawValue + ".") {
+      guard phase == .active, !recording, original == voice.text else { return }
+      open(url, target: target)
+    }
+  }
+
+  private func dispatchSearch(_ match: Step, spoken: Bool = false) {
     guard phase == .active, !account.busy, !recording, match == Planner.explicitSearch(voice.text),
       let url = match.link, let target = Destination(rawValue: match.title) else { return }
     typing = false
@@ -298,7 +367,8 @@ struct CommunityHome: View {
     account.suggestion = nil
     answer = nil
     steps = []
-    open(url, target: target)
+    if spoken { announceOpen(url, target, search: true) }
+    else { open(url, target: target) }
   }
 
   private func open(_ url: URL, target: Destination?) {
@@ -306,6 +376,7 @@ struct CommunityHome: View {
       url.scheme == "https" ? [.universalLinksOnly: true] : [:]
     UIApplication.shared.open(url, options: options) { accepted in
       if accepted, let target { navigation.noteRequest(target) }
+      if !accepted { narrate("I couldn’t open that app.") }
       status =
         accepted
         ? "Request sent. Check the destination."

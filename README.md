@@ -8,7 +8,13 @@ In TestFlight, install **Leodive Community** using the invited account. Select *
 
 For Clock, use **Examples and setup** to add the matching shortcut once. Skip this step if already present. Ask “Which Clock tab should I use for measuring lap splits?” and review the suggestion before tapping **Run Leodive Stopwatch**. Check that Stopwatch is selected. This does not start timing.
 
-**Voice actions** is optional and off by default. In ChatGPT mode, enabling it sends your final transcript to OpenAI after Talk. Only an explicitly named app or Clock tab that matches on the phone and in the model response can open automatically. Try “Open Clock then tap Stopwatch” after checking the shortcut. Other suggestions wait for review. Turn the option off to edit speech before sending. Local mode has its own switch.
+## Talk and spoken updates
+
+Tap Talk once and speak. Pause for about a second at the end. Leodive gives you extra time after a short app name or an unfinished phrase like “search for”. Finish remains available to end early. Cancel listening discards the pending action. A time limit or missing final transcript leaves the command for review.
+
+In **Voice actions**, use **Preview voice** to hear the installed Apple English voice. Leodive favours Premium and Enhanced voices, then the preferred English dialect. Spoken updates are on by default and can be muted here. The microphone closes before narration. The app speaks local answers and announces supported voice handoffs before switching apps. It does not read out search terms or treat an accepted link as proof that a task finished.
+
+Automatic searches, automatic ChatGPT requests and automatic shortcut launches are optional and off by default. In ChatGPT mode, enabling the ChatGPT voice switch sends your final transcript to OpenAI after Talk. Only an explicitly named app or Clock tab that matches on the phone and in the model response can open automatically. Try “Open Clock then tap Stopwatch” after checking the shortcut. Other suggestions wait for review. Turn the option off to edit speech before sending. Local mode has its own switch.
 
 ## Build
 

@@ -1,6 +1,35 @@
 import SwiftUI
 import Speech
 import AVFoundation
+import Accelerate
+
+/// Count received audio, never wall time. A stalled microphone cannot signal silence.
+struct CommandPause {
+    private var quiet = 0.0
+    private var stable = 0.0
+    private var words = ""
+    private var floor: Float = 0.002
+
+    mutating func observe(_ transcript: String, rms: Float, seconds: Double) -> Bool {
+        guard rms.isFinite, seconds > 0, seconds < 0.25 else { quiet = 0; return false }
+        if transcript != words {
+            words = transcript
+            stable = 0
+        }
+        if rms < floor * 2.5 { floor = max(0.0005, min(0.009, floor * 0.94 + rms * 0.06)) }
+        quiet = rms < max(0.004, floor * 2.6) ? quiet + seconds : 0
+        guard !words.isEmpty else { return false }
+        stable += seconds
+        guard stable >= 0.45, quiet >= 0.82 else { return false }
+        let clean = words.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+        let last = clean.split(separator: " ").last ?? ""
+        if ["and","then","for","by","to","in","on","plus","minus","times","open","tap","search","find","the","divide","add"].contains(last) {
+            return quiet >= 2.1
+        }
+        return quiet >= (clean.hasPrefix("open ") && clean.split(separator:" ").count <= 4 ? 1.45 : 0.82)
+    }
+}
+
 
 @MainActor
 final class Voice: ObservableObject {
@@ -18,7 +47,9 @@ final class Voice: ObservableObject {
     private var generation = UUID()
     private var audioActive = false
 
-    func start() async {
+    private var pause = CommandPause()
+
+    func start(autoFinish: Bool = false) async {
         guard !listening, !requesting, !finishing else { return }
         error = nil
         requesting = true
@@ -65,8 +96,18 @@ final class Voice: ObservableObject {
             buffer.shouldReportPartialResults = true
             buffer.contextualStrings = Service.allCases.map(\.rawValue)
             request = buffer
-            node.installTap(onBus: 0, bufferSize: 1024, format: format) { samples, _ in
+            pause = CommandPause()
+            node.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] samples, _ in
                 buffer.append(samples)
+                guard autoFinish, let channel = samples.floatChannelData?[0], samples.frameLength > 0 else { return }
+                var energy: Float = 0
+                vDSP_rmsqv(channel, 1, &energy, vDSP_Length(samples.frameLength))
+                let level = energy
+                let seconds = Double(samples.frameLength) / samples.format.sampleRate
+                Task { @MainActor [weak self] in
+                    guard let self, generation == session, listening else { return }
+                    if pause.observe(text, rms: level, seconds: seconds) { finish() }
+                }
             }
             engine = input
             input.prepare()
@@ -91,7 +132,11 @@ final class Voice: ObservableObject {
             }
             deadline = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(25)) } catch { return }
-                if self?.generation == session { self?.finish() }
+                guard let self, generation == session else { return }
+                if autoFinish {
+                    stop()
+                    error = text.isEmpty ? "I didn’t hear a command." : "Time limit reached. Check the last words before continuing."
+                } else { finish() }
             }
         } catch {
             stop()
