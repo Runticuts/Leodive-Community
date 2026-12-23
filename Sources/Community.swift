@@ -1,0 +1,222 @@
+import SwiftUI
+
+@main struct LeodiveCommunity: App {
+  var body: some Scene { WindowGroup { CommunityHome() } }
+}
+
+struct CommunityHome: View {
+  @StateObject private var account = Account()
+  @StateObject private var voice = Voice()
+  @Environment(\.scenePhase) private var phase
+  @State private var usePlan = true
+  @State private var steps: [Step] = []
+  @State private var navigation = Navigation()
+  @State private var answer: AnswerContext?
+  @State private var status: String?
+  @FocusState private var typing: Bool
+  private var recording: Bool { voice.listening || voice.requesting || voice.finishing }
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          Label("LEODIVE   /   COMMUNITY", systemImage: "waveform").font(.caption.bold()).tracking(
+            1
+          ).foregroundStyle(.cyan)
+          Text("What do you need?").font(.largeTitle.bold())
+          plan
+          VStack(spacing: 14) {
+            TextField("Type a command", text: $voice.text, axis: .vertical)
+              .lineLimit(2...5).focused($typing).font(.title3).disabled(account.busy || recording)
+            HStack {
+              Button {
+                typing = false
+                if voice.listening { voice.finish() } else { Task { await voice.start() } }
+              } label: {
+                Label(
+                  voice.listening ? "Finish" : "Talk",
+                  systemImage: voice.listening ? "stop.fill" : "mic.fill")
+              }.disabled(account.busy || voice.requesting || voice.finishing)
+              Spacer()
+              if account.prompting {
+                Button("Cancel", action: account.cancelRequest)
+              } else {
+                Button(usePlan ? "Ask ChatGPT" : "Review steps") {
+                  typing = false
+                  steps = []
+                  status = nil
+                  if usePlan {
+                    account.send(voice.text)
+                  } else {
+                    review(voice.text, fromPlan: false)
+                  }
+                }.buttonStyle(.borderedProminent)
+                  .disabled(
+                    account.busy || recording || GuideRequest.validText(voice.text) == nil
+                      || (usePlan && !account.connected))
+              }
+            }
+            if usePlan {
+              Text(
+                "Ask ChatGPT sends only this text and formatting instructions to OpenAI. Check the result before opening anything."
+              ).font(.footnote).foregroundStyle(.secondary)
+            }
+          }.card()
+          if let message = voice.error ?? status ?? account.notice {
+            Text(message).foregroundStyle(.orange)
+          }
+          if let suggestion = account.suggestion, usePlan {
+            VStack(alignment: .leading, spacing: 10) {
+              Label("ChatGPT suggestion", systemImage: "sparkles").foregroundStyle(.cyan)
+              Text(suggestion).font(.title3)
+              Button("Review suggestion") { review(suggestion, fromPlan: true) }
+            }.card()
+          }
+          ForEach(steps.indices, id: \.self) { index in
+            let step = steps[index]
+            VStack(alignment: .leading, spacing: 10) {
+              Label(step.title, systemImage: step.symbol).foregroundStyle(.cyan)
+              Text(step.value).font(.title2.bold()).textSelection(.enabled)
+              if let target = step.destination {
+                Button("Run " + target.shortcut) {
+                  if let url = target.url { open(url, target: target) }
+                }
+                Text("Requires your own shortcut named " + target.shortcut + ".").font(.footnote)
+              } else if let url = step.link {
+                Button("Open search in " + step.title) { open(url, target: Destination(rawValue:step.title)) }
+              }
+            }.card()
+          }
+          DisclosureGroup("Examples and setup") {
+            VStack(alignment: .leading, spacing: 14) {
+              ForEach(
+                [
+                  "Multiply seven by eight", "Time in London", "Open Clock then tap Stopwatch",
+                  "Search YouTube for Bluey videos",
+                ], id: \.self
+              ) { sample in
+                Button(sample) { voice.text = sample }
+              }
+              Text(
+                "In Shortcuts, create Leodive Open with Open App using Shortcut Input, then Nothing. For a Clock tab, create Leodive Stopwatch or Leodive World Clock with Clock’s Open Tab set to the matching tab. Test each shortcut first. Leodive can request these actions but cannot see the result."
+              )
+              Text(
+                "Speech recognition runs on device when available. No API key, Mac or Apple Intelligence is required. This free community app contains modified Stardive code © 2026 Daniel Ou under Apache 2.0."
+              )
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top)
+          }.disabled(account.busy || recording)
+        }.padding(22)
+      }.scrollDismissesKeyboard(.interactively)
+        .background(
+          LinearGradient(
+            colors: [Color(red: 0.02, green: 0.16, blue: 0.22), .black], startPoint: .topLeading,
+            endPoint: .bottomTrailing
+          ).ignoresSafeArea())
+    }.preferredColorScheme(.dark)
+      .task { account.restore() }
+      .sheet(item: $account.browser, onDismiss: account.cancelLogin) { link in
+        SignInBrowser(url: link.url).ignoresSafeArea()
+      }
+      .alert("You’re using your ChatGPT plan", isPresented: $account.welcome) {
+        Button("Got it") { UserDefaults.standard.set(true, forKey: "welcomeShown") }
+      } message: {
+        Text(
+          "Eligible requests use your ChatGPT plan or enabled credits. Manage usage in ChatGPT settings."
+        )
+      }
+      .onChange(of: voice.text) { _, _ in
+        steps = []
+        account.suggestion = nil
+        status = nil
+      }
+      .onChange(of: usePlan) { _, _ in
+        steps = []
+        account.suggestion = nil
+        status = nil
+        navigation = Navigation()
+        answer = nil
+      }
+      .onChange(of: phase) { _, next in if next == .background { voice.stop() } }
+  }
+
+  private var plan: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Picker("Assistant", selection: $usePlan) {
+        Text("ChatGPT").tag(true)
+        Text("On iPhone").tag(false)
+      }.pickerStyle(.segmented)
+      if account.busy {
+        ProgressView(account.prompting ? "Asking ChatGPT…" : "Checking account…")
+      } else if usePlan {
+        if account.connected {
+          Picker("Model", selection: $account.model) {
+            ForEach(account.models) { model in Text(model.display_name).tag(model.slug) }
+          }
+        } else if !account.hasSession {
+          Text("Use your ChatGPT plan").font(.headline)
+          Text(
+            "Sign in with OpenAI to allow eligible requests to use your plan or enabled credits. Leodive never receives your password."
+          ).font(.subheadline)
+          Button {
+            account.signIn()
+          } label: {
+            Text("Continue with ChatGPT").fontWeight(.semibold).frame(maxWidth: .infinity).padding(
+              .vertical, 12)
+          }.foregroundStyle(.black).background(.white, in: Capsule())
+          if (try? Vault.read("registration") as Registration?) != nil {
+            Button("Use a different account") { account.signIn(new: true) }
+          }
+        } else {
+          Button("Retry connection", action: account.restore)
+        }
+        HStack {
+          Link("Manage usage", destination: URL(string: "https://chatgpt.com/settings/usage")!)
+          Spacer()
+          if account.hasSession { Button("Sign out", action: account.signOut) }
+        }.font(.subheadline)
+      } else {
+        Text(
+          "Use local maths, times, searches and app shortcuts. Your command stays here until you choose an action."
+        ).font(.subheadline)
+      }
+    }.card().disabled(recording || account.busy)
+  }
+
+  private func review(_ text: String, fromPlan: Bool) {
+    let query = fromPlan ? text : answer?.followUp(text) ?? navigation.searchPreview(text) ?? text
+    account.suggestion = nil
+    answer = nil
+    switch navigation.resolve(query) {
+    case .open(let app):
+      steps = [
+        Step(
+          title: app.app.rawValue, value: app.rawValue, symbol: "arrow.up.forward.app",
+          destination: app)
+      ]
+    case .guide(let tab): status = tab.rawValue + ". Say “Tap it” to review."
+    case .explain(let message): status = message
+    case .unknown:
+      steps = Planner.plan(query) ?? []
+      answer = AnswerContext(query, steps: steps)
+      if steps.isEmpty { status = "Try a single supported action." }
+      if answer == nil { navigation = Navigation() }
+    }
+  }
+  private func open(_ url: URL, target: Destination?) {
+    let options: [UIApplication.OpenExternalURLOptionsKey: Any] =
+      url.scheme == "https" ? [.universalLinksOnly: true] : [:]
+    UIApplication.shared.open(url, options: options) { accepted in
+      if accepted, let target { navigation.noteRequest(target) }
+      status =
+        accepted
+        ? "Request sent. Check the destination."
+        : "Couldn’t open the destination. Check the app or shortcut."
+    }
+  }
+}
+extension View {
+  fileprivate func card() -> some View {
+    padding(18).frame(maxWidth: .infinity, alignment: .leading).background(
+      .thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+  }
+}

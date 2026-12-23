@@ -1,0 +1,3 @@
+Leodive includes modified components from Stardive.
+Copyright 2026 Daniel Ou
+Licensed under the Apache License, Version 2.0. See LICENSE.
